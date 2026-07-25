@@ -1,0 +1,143 @@
+{
+  "description": "Bundled retrieval evaluation set. Each question lists the clause reference(s) that a correct retrieval must surface. Gold refs point at the synthetic corpus shipped in corpus/synthetic/, so the numbers this produces measure the retriever, not the corpus size.",
+  "questions": [
+    {
+      "id": "ra-rar",
+      "question": "What does the UE do when ra-ResponseWindow expires without receiving a matching RAPID?",
+      "gold_refs": ["TS 38.321 §5.1.4"],
+      "note": "Random access response reception failure handling and preamble retransmission."
+    },
+    {
+      "id": "ra-rnti",
+      "question": "How is the RA-RNTI computed from the PRACH occasion?",
+      "gold_refs": ["TS 38.321 §5.1.2"],
+      "note": "The RA-RNTI formula lives in the resource selection clause."
+    },
+    {
+      "id": "ra-contention",
+      "question": "When is contention resolution considered successful after Msg3 for a contention-based preamble?",
+      "gold_refs": ["TS 38.321 §5.1.5"],
+      "note": "UE Contention Resolution Identity MAC CE and C-RNTI addressed PDCCH."
+    },
+    {
+      "id": "drx-active",
+      "question": "Which timers make up the DRX Active Time, and when does the UE restart drx-InactivityTimer?",
+      "gold_refs": ["TS 38.321 §5.7"],
+      "note": "DRX active time definition."
+    },
+    {
+      "id": "bsr-trigger",
+      "question": "What triggers a regular buffer status report and how is the buffer size reported per logical channel group?",
+      "gold_refs": ["TS 38.321 §5.4.5"],
+      "note": "BSR triggers and formats."
+    },
+    {
+      "id": "sr-failure",
+      "question": "What happens when SR_COUNTER reaches sr-TransMax?",
+      "gold_refs": ["TS 38.321 §5.4.4"],
+      "note": "Scheduling request failure falls back to random access."
+    },
+    {
+      "id": "ta-timer",
+      "question": "What does the MAC entity do when the timeAlignmentTimer of the primary TAG expires?",
+      "gold_refs": ["TS 38.321 §5.2"],
+      "note": "Uplink time alignment maintenance."
+    },
+    {
+      "id": "rrc-reconfig-fail",
+      "question": "What must the UE do if it cannot comply with part of an RRCReconfiguration message?",
+      "gold_refs": ["TS 38.331 §5.3.5.3"],
+      "note": "Fallback to the previous configuration plus re-establishment, or SCG failure information on SRB3."
+    },
+    {
+      "id": "handover-t304",
+      "question": "Which timer runs during reconfiguration with sync and what does the UE do when it expires?",
+      "gold_refs": ["TS 38.331 §5.3.5.5.2", "TS 38.300 §9.2.3.2"],
+      "note": "T304 and handover failure handling."
+    },
+    {
+      "id": "event-a3",
+      "question": "Give the entering condition inequality for measurement event A3 and explain each offset term.",
+      "gold_refs": ["TS 38.331 §5.5.4.4"],
+      "note": "A3 entering and leaving conditions."
+    },
+    {
+      "id": "reestablishment",
+      "question": "What triggers RRC connection re-establishment and which timer does the UE start when it initiates the procedure?",
+      "gold_refs": ["TS 38.331 §5.3.7.2"],
+      "note": "T311 start and the list of triggers."
+    },
+    {
+      "id": "cho-exec",
+      "question": "How does the UE evaluate and execute a conditional handover candidate?",
+      "gold_refs": ["TS 38.331 §5.3.5.13"],
+      "note": "condReconfigId, condExecutionCond and execution."
+    },
+    {
+      "id": "sib1-content",
+      "question": "Which information does SIB1 carry for cell selection and access barring?",
+      "gold_refs": ["TS 38.331 §5.2.2.4.2", "TS 38.300 §7.3"],
+      "note": "SIB1 field list and actions on reception."
+    },
+    {
+      "id": "tbs",
+      "question": "How does the UE determine the transport block size for a PDSCH?",
+      "gold_refs": ["TS 38.214 §5.1.3.2"],
+      "note": "N_RE, N_info and the quantisation rules."
+    },
+    {
+      "id": "csi-aperiodic",
+      "question": "How is an aperiodic CSI report triggered and where is it transmitted?",
+      "gold_refs": ["TS 38.214 §5.2.1.5"],
+      "note": "CSI request field, trigger states, CSI on PUSCH."
+    },
+    {
+      "id": "harq-ack-timing",
+      "question": "How does the UE determine the slot and the PUCCH resource for HARQ-ACK feedback?",
+      "gold_refs": ["TS 38.213 §9.2.3"],
+      "note": "K1 from dl-DataToUL-ACK and the PUCCH resource indicator."
+    },
+    {
+      "id": "coreset-zero",
+      "question": "How does the UE derive the CORESET#0 configuration from pdcch-ConfigSIB1 in the MIB?",
+      "gold_refs": ["TS 38.213 §13"],
+      "note": "controlResourceSetZero and searchSpaceZero index tables."
+    },
+    {
+      "id": "pusch-power",
+      "question": "Which term provides fractional pathloss compensation in the PUSCH transmit power formula?",
+      "gold_refs": ["TS 38.213 §7.1.1"],
+      "note": "The alpha factor; PUCCH by contrast uses full compensation."
+    },
+    {
+      "id": "cu-du-split",
+      "question": "In the CU/DU split, which node hosts RLC and MAC, and what does the F1 interface carry?",
+      "gold_refs": ["TS 38.401 §6.1.1"],
+      "note": "Functional split and F1-C / F1-U."
+    },
+    {
+      "id": "f1-setup",
+      "question": "What does the gNB-DU include in the F1 SETUP REQUEST message?",
+      "gold_refs": ["TS 38.401 §8.2.1"],
+      "note": "Served cell information list."
+    },
+    {
+      "id": "rrc-inactive",
+      "question": "What is the difference between RRC_INACTIVE and RRC_IDLE in terms of stored context and paging?",
+      "gold_refs": ["TS 38.300 §9.2.1.1"],
+      "note": "RRC state machine."
+    },
+    {
+      "id": "bwp-switch",
+      "question": "How many bandwidth parts can be configured per serving cell and how is the active BWP switched?",
+      "gold_refs": ["TS 38.300 §6.10"],
+      "note": "BWP configuration limits and switching mechanisms."
+    },
+    {
+      "id": "qos-flow-drb",
+      "question": "How are QoS flows mapped to data radio bearers and which layer performs the mapping?",
+      "gold_refs": ["TS 38.300 §12.1"],
+      "note": "SDAP mapping, many-to-one."
+    }
+  ]
+}
