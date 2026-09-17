@@ -49,7 +49,7 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     """Split ``key: value`` frontmatter from a document body.
 
     A tiny purpose-built parser is used instead of PyYAML so the package has no
-    dependency beyond ``anthropic``, ``pydantic`` and ``numpy``.
+    dependency beyond ``anthropic``, ``pydantic``, ``numpy`` and ``groundcite``.
 
     Args:
         text: Full file contents.

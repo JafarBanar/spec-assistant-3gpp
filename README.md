@@ -146,6 +146,8 @@ no model involved:
 - every clause ref appearing in the prose is checked against the set of clauses that were
   actually retrieved — a citation to anything else is flagged as fabricated;
 - every clause in the structured `citations` list is checked the same way;
+- every `quote_span` must occur verbatim in the clause it is attributed to, ignoring case
+  and whitespace — a quote the model composed rather than copied is flagged;
 - the answer is split into factual sentences (headings, table rows and fenced code excluded)
   and each is checked for at least one inline citation;
 - a `grounded` answer that declares its own `uncited_claims` is flagged as contradictory;
@@ -154,6 +156,19 @@ no model involved:
 The result is a `ValidationReport` printed alongside every answer, and a non-zero exit code
 when it fails. This layer is deliberately dumb, deterministic and cheap — it is the part that
 still works when the model is having a bad day.
+
+The corpus-independent half of it — extracting citations, resolving them against the supplied
+sources, measuring sentence coverage, checking quoted spans — was extracted into
+[**groundcite**](https://pypi.org/project/groundcite/), a zero-dependency package this project
+now depends on. What stays in `answer.py` is the 3GPP part: the `TS 38.331 §5.3.5.3` citation
+syntax, the `SpecAnswer` fields, and the rules that tie `confidence` to the rest of the answer.
+
+```python
+from groundcite import validate, THREEGPP
+
+report = validate(answer_markdown, sources=[c.chunk.ref for c in retrieved], pattern=THREEGPP)
+report.ok, report.unresolved_refs, report.coverage
+```
 
 ---
 
@@ -376,10 +391,13 @@ spec-assistant-3gpp/
 │   ├── answer.py            # context assembly, system prompt, validate_citations()
 │   ├── cli.py               # build / ingest / search / why / ask / eval
 │   └── eval/questions.json  # 23 questions with gold clause refs
+├── tests/
+│   └── test_answer_validation.py  # the citation check, offline, no API key
 ├── corpus/
 │   ├── synthetic/           # 53 original spec-style clause files (shipped)
 │   └── user/                # your own ingested specs (git-ignored, never committed)
-├── requirements.txt
+├── requirements.txt         # anthropic, pydantic, numpy, groundcite
+├── pytest.ini
 ├── .env.example
 ├── LICENSE
 └── README.md

@@ -137,6 +137,13 @@ class ValidationReport(BaseModel):
         default_factory=list,
         description="Factual sentences that carry no inline citation.",
     )
+    missing_quotes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Quote spans that do not occur in the clause they are attributed to, "
+            "formatted as 'ref: quote'."
+        ),
+    )
     declared_uncited_claims: list[str] = Field(
         default_factory=list,
         description="Claims the model itself flagged as uncited.",

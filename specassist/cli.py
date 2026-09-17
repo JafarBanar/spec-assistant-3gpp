@@ -122,6 +122,8 @@ def _print_answer(answer: SpecAnswer, report: ValidationReport) -> None:
         print(f"  ! {problem}")
     for sentence in report.uncited_sentences:
         print(f"  ! uncited: {sentence}")
+    for quote in report.missing_quotes:
+        print(f"  ! quote not found in clause: {quote}")
 
 
 # -------------------------------------------------------------------- helpers

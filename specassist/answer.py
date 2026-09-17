@@ -10,14 +10,24 @@ The three layers are deliberately independent:
    ``confidence = insufficient_evidence`` with an empty answer when the context
    does not support one.
 3. **Verification** — :func:`validate_citations` re-checks the answer in plain
-   Python: every cited clause must exist in the retrieved set, and every factual
-   sentence must carry a citation. The model cannot talk its way past this step,
-   which is the point.
+   Python: every cited clause must exist in the retrieved set, every factual
+   sentence must carry a citation, and every ``quote_span`` must occur verbatim
+   in the clause it is attributed to. The model cannot talk its way past this
+   step, which is the point.
+
+The generic half of that verification — extracting citations, resolving them
+against the supplied sources, measuring sentence coverage and checking quoted
+spans — lives in `groundcite <https://pypi.org/project/groundcite/>`_, which was
+extracted from this module so the same guarantee can be reused outside 3GPP.
+What stays here is the domain part: the ``TS 38.331 §5.3.5.3`` citation syntax
+(``groundcite.THREEGPP``), the structured ``SpecAnswer`` fields, and the rules
+that tie ``confidence`` to the rest of the answer.
 """
 
 from __future__ import annotations
 
-import re
+from groundcite import THREEGPP, extract_citations
+from groundcite import validate as validate_text
 
 from . import MODEL, get_client
 from .models import (
@@ -27,16 +37,10 @@ from .models import (
     ValidationReport,
 )
 
-#: Matches an inline citation such as ``TS 38.331 §5.3.5.3`` anywhere in a
-#: sentence, including several inside one pair of parentheses.
-CITATION_RE = re.compile(
-    r"TS\s*(?P<spec>\d{2}\.\d{3})\s*(?:§|section\s+|clause\s+)\s*"
-    r"(?P<clause>\d+(?:\.\d+)*[a-zA-Z]?)",
-    re.IGNORECASE,
-)
-
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-_MIN_SENTENCE_WORDS = 4
+#: Citation syntax for this corpus: ``TS 38.331 §5.3.5.3``, also written
+#: ``clause 5.3.5.3`` or ``section 5.3.5.3``. Normalises to the ``Chunk.ref``
+#: form so citations and retrieved clauses compare directly.
+CITATION_PATTERN = THREEGPP
 
 SYSTEM_PROMPT = """\
 You are a 3GPP RAN specification assistant. You answer questions about NR (5G)
@@ -154,43 +158,25 @@ def ask(question: str, results: list[RetrievedChunk], max_tokens: int = 4096) ->
 
 
 def extract_refs(text: str) -> list[str]:
-    """Return every citation ref found in ``text``, normalised and de-duplicated."""
-    refs: list[str] = []
-    for match in CITATION_RE.finditer(text):
-        ref = f"TS {match.group('spec')} §{match.group('clause')}"
-        if ref not in refs:
-            refs.append(ref)
-    return refs
+    """Return every citation ref found in ``text``, normalised and de-duplicated.
 
-
-def _factual_sentences(markdown: str) -> list[str]:
-    """Split answer Markdown into sentences that ought to carry a citation.
-
-    Headings, table rows, fenced code and short organisational fragments are
-    excluded: requiring a citation on "There are three cases:" would make the
-    check noisy rather than useful.
+    Thin wrapper over :func:`groundcite.extract_citations` with this corpus's
+    citation syntax, kept because "ref" is the word the rest of the package uses.
     """
-    sentences: list[str] = []
-    in_code_block = False
-    for raw_line in markdown.splitlines():
-        line = raw_line.strip()
-        if line.startswith("```"):
-            in_code_block = not in_code_block
-            continue
-        if in_code_block or not line:
-            continue
-        if line.startswith("#") or line.startswith("|") or set(line) <= set("-|: "):
-            continue
-        line = re.sub(r"^[-*+]\s+", "", line)
-        line = re.sub(r"^\d+[.)]\s+", "", line)
-        for sentence in _SENTENCE_SPLIT_RE.split(line):
-            candidate = sentence.strip()
-            if len(candidate.split()) < _MIN_SENTENCE_WORDS:
-                continue
-            if candidate.endswith(":") and not CITATION_RE.search(candidate):
-                continue
-            sentences.append(candidate)
-    return sentences
+    return extract_citations(text, CITATION_PATTERN)
+
+
+def _clause_texts(results: list[RetrievedChunk]) -> dict[str, str]:
+    """Map each retrieved clause ref to its text.
+
+    A long clause is indexed as several sub-chunks that share one ref, so the
+    sub-chunk texts are joined: a quote may legitimately come from any of them.
+    """
+    texts: dict[str, str] = {}
+    for result in results:
+        chunk = result.chunk
+        texts[chunk.ref] = f"{texts.get(chunk.ref, '')}\n{chunk.text}".strip()
+    return texts
 
 
 def validate_citations(answer: SpecAnswer, results: list[RetrievedChunk]) -> ValidationReport:
@@ -200,9 +186,14 @@ def validate_citations(answer: SpecAnswer, results: list[RetrievedChunk]) -> Val
 
     * every clause ref cited in the prose exists in the retrieved set;
     * every clause listed in ``answer.citations`` exists in the retrieved set;
+    * every ``quote_span`` occurs verbatim in the clause it is attributed to,
+      ignoring case and whitespace;
     * every factual sentence carries at least one inline citation;
     * a ``grounded`` answer declares no ``uncited_claims``;
     * an ``insufficient_evidence`` answer carries no prose and no citations.
+
+    The first four are :func:`groundcite.validate`; the last two are specific to
+    :class:`~specassist.models.SpecAnswer`.
 
     Args:
         answer: The model's structured answer.
@@ -211,13 +202,17 @@ def validate_citations(answer: SpecAnswer, results: list[RetrievedChunk]) -> Val
     Returns:
         A :class:`ValidationReport`. ``ok`` is True only when nothing failed.
     """
-    available = {result.chunk.ref for result in results}
-    problems: list[str] = []
+    available = [result.chunk.ref for result in results]
 
     if answer.confidence is AnswerConfidence.insufficient_evidence:
+        problems: list[str] = []
         if answer.answer_markdown.strip():
             problems.append(
                 "confidence is insufficient_evidence but answer_markdown is not empty"
+            )
+        if answer.citations:
+            problems.append(
+                "confidence is insufficient_evidence but the answer lists citations"
             )
         return ValidationReport(
             ok=not problems,
@@ -227,47 +222,45 @@ def validate_citations(answer: SpecAnswer, results: list[RetrievedChunk]) -> Val
             cited_refs=[],
             unknown_refs=[],
             uncited_sentences=[],
+            missing_quotes=[],
             declared_uncited_claims=answer.uncited_claims,
             problems=problems,
         )
 
-    prose_refs = extract_refs(answer.answer_markdown)
+    report = validate_text(
+        answer.answer_markdown,
+        sources=available,
+        pattern=CITATION_PATTERN,
+        quotes={citation.ref: [citation.quote_span] for citation in answer.citations},
+        source_texts=_clause_texts(results),
+    )
+    problems = list(report.problems)
+
+    # The structured citations list is checked too: a clause can be declared
+    # there without ever appearing in the prose.
+    prose_refs = report.cited_refs
     structured_refs = [citation.ref for citation in answer.citations]
     all_refs = list(dict.fromkeys(prose_refs + structured_refs))
-    unknown_refs = [ref for ref in all_refs if ref not in available]
-
-    sentences = _factual_sentences(answer.answer_markdown)
-    uncited = [
-        sentence for sentence in sentences if not CITATION_RE.search(sentence)
-    ]
-    cited_count = len(sentences) - len(uncited)
-    coverage = cited_count / len(sentences) if sentences else 0.0
-
-    if unknown_refs:
+    unknown_refs = [ref for ref in all_refs if ref not in set(available)]
+    extra_unknown = [ref for ref in unknown_refs if ref not in report.unresolved_refs]
+    if extra_unknown:
         problems.append(
-            "cited clauses absent from the retrieved context: "
-            + ", ".join(unknown_refs)
+            "clauses listed in citations but absent from the retrieved context: "
+            + ", ".join(extra_unknown)
         )
-    if uncited:
-        problems.append(f"{len(uncited)} factual sentence(s) carry no citation")
-    if not all_refs and answer.answer_markdown.strip():
-        problems.append("the answer cites no clause at all")
-    if (
-        answer.confidence is AnswerConfidence.grounded
-        and answer.uncited_claims
-    ):
-        problems.append(
-            "confidence is grounded but the model declared uncited_claims"
-        )
+
+    if answer.confidence is AnswerConfidence.grounded and answer.uncited_claims:
+        problems.append("confidence is grounded but the model declared uncited_claims")
 
     return ValidationReport(
         ok=not problems,
-        sentence_count=len(sentences),
-        cited_sentence_count=cited_count,
-        citation_coverage=round(coverage, 4),
+        sentence_count=report.sentence_count,
+        cited_sentence_count=report.cited_sentence_count,
+        citation_coverage=report.coverage,
         cited_refs=all_refs,
         unknown_refs=unknown_refs,
-        uncited_sentences=uncited,
+        uncited_sentences=report.uncited_sentences,
+        missing_quotes=report.missing_quotes,
         declared_uncited_claims=answer.uncited_claims,
         problems=problems,
     )
