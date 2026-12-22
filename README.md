@@ -1,11 +1,11 @@
 # spec-assistant-3gpp
 
 A retrieval-augmented assistant over 3GPP NR specifications (TS 38-series) that answers RAN
-engineering questions with exact clause citations — or refuses to answer at all.
+engineering questions with clause citations, or says it does not have enough evidence.
 
-**The defining property: every factual sentence in an answer carries a clause citation, and
-the system refuses to answer from model memory when retrieval finds nothing relevant.**
-Uncited answers are the failure mode this project exists to prevent.
+The system prompt tells the model to cite every factual sentence and not to answer from
+memory. A check in plain Python then runs on the answer and flags sentences without a
+citation, and citations to clauses that were not retrieved.
 
 ---
 
@@ -38,8 +38,7 @@ something plausible.
   access, CHO ↔ conditional reconfiguration, BWP ↔ bandwidth part, and ~70 more).
 - **Citation-required answering**: the model sees only retrieved clauses and must cite each
   factual sentence inline.
-- **Programmatic citation validation** after the answer is produced — the model cannot mark
-  its own homework.
+- **Programmatic citation validation** after the answer is produced, without the model.
 - **Optional Claude reranking** of the BM25 shortlist (`--rerank`), one structured call.
 - **Inspectable retrieval**: `search` shows the ranking, `why` decomposes any score into
   per-term contributions.
@@ -47,6 +46,8 @@ something plausible.
   using BM25 only, with no API calls.
 
 ### A cited answer
+
+Both examples in this section illustrate the output format. They are not saved runs.
 
 ```console
 $ python -m specassist ask "Which timer runs during reconfiguration with sync and what happens if it expires?"
@@ -75,19 +76,19 @@ CITATIONS
   TS 38.331 §5.3.5.5.2    Reconfiguration with sync
                           "start timer T304 for the corresponding cell group"
   TS 38.300 §9.2.3.2      Handover in RRC_CONNECTED
-                          "If T304 expires ... the UE declares handover failure"
+                          "the UE declares handover failure"
 
 CAVEATS
   - The retrieved clauses do not give the permitted value range for t304.
 
 CITATION VALIDATION
-  PASS  5/5 factual sentences cited (100%); 2 clause(s) referenced
+  PASS  6/6 factual sentences cited (100%); 2 clause(s) referenced
 ```
 
 ### A correct refusal
 
-The corpus used below has no PDCP clauses, so retrieval returns adjacent-but-wrong material
-— the protocol-stack overview mentions PDCP duplication in one sentence, which is enough to
+The corpus used below has no PDCP clauses, so retrieval returns adjacent-but-wrong material:
+the protocol-stack overview mentions PDCP duplication in one sentence, which is enough to
 score highly and nowhere near enough to answer the question:
 
 ```console
@@ -107,20 +108,20 @@ CITATION VALIDATION
   PASS  0/0 factual sentences cited (0%); 0 clause(s) referenced
 ```
 
-The retrieval layer was not silent here — it returned the user-plane protocol stack clause
+The retrieval layer was not silent here. It returned the user-plane protocol stack clause
 with a high score. The refusal came from the answering layer recognising that "on-topic" is
 not the same as "answers the question". Ingest TS 38.323 (see *Corpus & copyright*) and the
 same question becomes answerable, with citations.
 
 `ask` exits `0` when validation passes, `2` when the answer fails validation, and `1` on an
-operational error — so it can be wired into CI or a batch harness.
+operational error, so it can be wired into CI or a batch harness.
 
 ---
 
-## Grounding guarantees
+## Grounding checks
 
-Three independent layers. Each one alone is defeatable; the combination is what makes an
-uncited or fabricated clause number hard to produce.
+Three layers. Each one alone can fail; together they make an uncited or fabricated clause
+number harder to produce.
 
 **1. Retrieval-only context.** The model is given a context block containing nothing but the
 clauses BM25 (optionally reranked) selected, each wrapped with its exact citation string:
@@ -144,21 +145,20 @@ structure is guaranteed before anything is inspected.
 no model involved:
 
 - every clause ref appearing in the prose is checked against the set of clauses that were
-  actually retrieved — a citation to anything else is flagged as fabricated;
+  actually retrieved; a citation to anything else is flagged as fabricated;
 - every clause in the structured `citations` list is checked the same way;
 - every `quote_span` must occur verbatim in the clause it is attributed to, ignoring case
-  and whitespace — a quote the model composed rather than copied is flagged;
+  and whitespace; a quote the model composed rather than copied is flagged;
 - the answer is split into factual sentences (headings, table rows and fenced code excluded)
   and each is checked for at least one inline citation;
 - a `grounded` answer that declares its own `uncited_claims` is flagged as contradictory;
 - an `insufficient_evidence` answer that nonetheless contains prose is flagged.
 
 The result is a `ValidationReport` printed alongside every answer, and a non-zero exit code
-when it fails. This layer is deliberately dumb, deterministic and cheap — it is the part that
-still works when the model is having a bad day.
+when it fails. This layer is deterministic and cheap, and does not depend on the model.
 
-The corpus-independent half of it — extracting citations, resolving them against the supplied
-sources, measuring sentence coverage, checking quoted spans — was extracted into
+The corpus-independent half of it (extracting citations, resolving them against the supplied
+sources, measuring sentence coverage, checking quoted spans) was extracted into
 [**groundcite**](https://pypi.org/project/groundcite/), a zero-dependency package this project
 now depends on. What stays in `answer.py` is the 3GPP part: the `TS 38.331 §5.3.5.3` citation
 syntax, the `SpecAnswer` fields, and the rules that tie `confidence` to the rest of the answer.
@@ -179,14 +179,14 @@ report.ok, report.unresolved_refs, report.coverage
 Spec queries are dominated by exact terminology: IE names (`condExecutionCond`), message
 names (`RRCReestablishmentRequest`), timer names (`T304`), MAC CE names, procedure names.
 This is the regime where lexical retrieval is strongest and dense retrieval's paraphrase
-tolerance buys the least — "measurement report" and "measurement configuration" are
+tolerance buys the least: "measurement report" and "measurement configuration" are
 semantically adjacent and operationally different, and an embedding model is quite happy to
 blur them.
 
 The practical arguments matter as much as the accuracy argument:
 
 - **Zero setup, zero services.** No vector database to run, no embedding endpoint to call,
-  no model weights to download. `pip install`, `build`, done — offline, on any machine.
+  no model weights to download. `pip install`, `build`, done. Everything except `ask` runs offline.
 - **The index is inspectable.** It is a JSON file. You can read it, diff it, and grep it.
 - **Every score is explainable.** `why` decomposes a document's score into per-term
   contributions with term frequency, document frequency and IDF. When a retrieval looks
@@ -210,9 +210,6 @@ start                        1    19    1.702     1.529  ####
 ue                           2    79    0.297     0.393  #
 ```
 
-Debuggability is not a consolation prize here. A grounding system whose retrieval step is
-opaque cannot be audited, and an unauditable grounding system is a trust exercise.
-
 ### Implementation
 
 Okapi BM25 (`k1 = 1.5`, `b = 0.75`) in ~80 lines of pure Python and numpy, with
@@ -221,10 +218,10 @@ vector over documents. The index persists as JSON and supports incremental rebui
 ingested clauses are tokenized and appended without touching existing postings.
 
 **Tokenizer.** Hyphens, slashes, dots and digits are preserved, and each raw token is emitted
-along with useful variants — separator-split parts, the separator-free join, alphabetic /
+along with useful variants: separator-split parts, the separator-free join, alphabetic /
 numeric splits, and camelCase splits. So `CSI-RS` indexes as `csi-rs`, `csi`, `rs` and
 `csirs`; `SIB1` as `sib1`, `sib` and `1`; `drx-InactivityTimer` as the full form plus
-`inactivity` and `timer`. A stop list removes function words *and interrogatives* — "how" and
+`inactivity` and `timer`. A stop list removes function words *and interrogatives*: "how" and
 "when" are rare in spec prose, so without one a single incidental occurrence earns a high IDF
 and hijacks the ranking.
 
@@ -252,7 +249,7 @@ measurement report") where lexical overlap ranks a merely on-topic clause first.
 against the index and reports retrieval quality. It uses BM25 only: no model calls, no API
 key, fully reproducible.
 
-Measured on the shipped synthetic corpus — 53 clauses, 106 chunks, 2,325 index terms —
+Measured on the shipped synthetic corpus (53 clauses, 106 chunks, 2,325 index terms)
 against 23 questions with hand-labelled gold clause references:
 
 | Metric        | Value |
@@ -285,7 +282,7 @@ reproduce any of it.**
 
 What ships in `corpus/synthetic/` is 53 **original, hand-authored, spec-style clause
 documents** written for this demonstration. They imitate the structure and register of 3GPP
-prose — clause numbering, "shall" language, IE tables, numbered procedure steps — and are
+prose (clause numbering, "shall" language, IE tables, numbered procedure steps) and are
 technically accurate to the author's knowledge, but they are paraphrase-style original text,
 not extracts. Every file is labelled as such in its frontmatter:
 
@@ -319,8 +316,8 @@ Coverage of the synthetic slice:
 ### Using your own specification files
 
 Download the specifications you are entitled to use from the
-[3GPP portal](https://www.3gpp.org/ftp/Specs/archive) — the `.docx`/`.zip` archives per
-series — and convert them to `.txt`, `.md` or `.pdf`. Then:
+[3GPP portal](https://www.3gpp.org/ftp/Specs/archive) (the `.docx`/`.zip` archives per
+series) and convert them to `.txt`, `.md` or `.pdf`. Then:
 
 ```bash
 python -m specassist ingest --path ~/Documents/3gpp-specs
@@ -333,7 +330,7 @@ specification number from the filename (`38331-h40.txt` → `38.331`), and honou
 overrides when present. `build` then adds only the new clauses to the existing index.
 
 **`corpus/user/` is in `.gitignore`.** Your specification files stay on your machine and are
-never committed by this repository — that separation is the whole reason ingested text lives
+never committed by this repository. That is why ingested text lives
 in a different directory from the synthetic corpus.
 
 PDF support requires the optional `pypdf` package (`pip install pypdf`); the import is lazy,
@@ -364,7 +361,6 @@ python -m specassist why "conditional handover execution condition" \
 python -m specassist eval
 
 # Ask a question (needs ANTHROPIC_API_KEY)
-cp .env.example .env       # then set the key, or export it
 export ANTHROPIC_API_KEY=sk-ant-...
 python -m specassist ask "What triggers RRC connection re-establishment?"
 python -m specassist ask "How is the transport block size determined?" --rerank --show-context
@@ -425,7 +421,7 @@ spec-assistant-3gpp/
   retrieved and that each sentence carries a citation. It does not prove the sentence is
   supported by that clause. An NLI-style entailment check per sentence is the obvious next
   layer, and the `quote_span` field already exists to anchor it.
-- **The evaluation set measures retrieval only.** There is no answer-quality evaluation —
+- **The evaluation set measures retrieval only.** There is no answer-quality evaluation:
   scoring citation precision against human-labelled answers would need an annotated set that
   does not exist yet.
 - **Single-corpus assumptions.** Chunking parameters, the stop list and the expansion map are
@@ -436,7 +432,7 @@ spec-assistant-3gpp/
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 The MIT license covers the code and the original synthetic corpus in this repository. It does
 not, and cannot, extend to any 3GPP specification text you ingest into `corpus/user/`; that
